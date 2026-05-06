@@ -6,9 +6,9 @@ Simply Radio gives multiple local Codex sessions a shared radio inbox, simple
 consensus records, and file-ownership claims so parallel sessions can coordinate
 without editing over each other.
 
-**Status**: Codex-only today. The runtime store is neutral enough for future
-Claude or MCP adapters, but this package currently installs Codex skills and
-Codex hooks only.
+**Compatibility**: built for Codex today. The runtime store is neutral enough
+for future Claude or MCP adapters, but this package currently installs Codex
+skills and Codex hooks only.
 
 **Platform**: macOS + Linux. Requires Python 3.11+ and Codex hook support.
 
