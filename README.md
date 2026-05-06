@@ -1,0 +1,67 @@
+# Simply Radio
+
+File-backed cross-session coordination for Codex.
+
+Simply Radio gives multiple local Codex sessions a shared radio inbox, simple
+consensus records, and file-ownership claims so parallel sessions can coordinate
+without editing over each other.
+
+**Platform**: macOS + Linux. Requires Python 3.11+ and Codex hook support.
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nardovibecoding/simply-radio/main/install.sh | bash
+```
+
+After install:
+
+- `/radio sessions` shows known local Codex sessions.
+- `/radio tell <session> <message>` sends a durable local message.
+- `/radio inbox` reads unread messages for the current session.
+- `/radio consensus <session> <goal>` records a threaded decision.
+- `/radio claim <path>` and `/radio release <path>` coordinate file ownership.
+
+## What It Does
+
+- Stores messages and claims under `~/.nardo/radio/`.
+- Runs a per-session daemon that can auto-ack plain messages.
+- Auto-replies to simple consensus proposals about radio behavior and file
+  ownership.
+- Blocks structured edits when another live session owns the file claim.
+- Warns on obvious shell or patch writes against claimed paths.
+
+## What It Does Not Do
+
+- It is not a remote network relay.
+- It does not push messages into another chat UI.
+- It does not replace human review for risky deploy, deletion, bypass, secret,
+  or credential decisions.
+
+## Local Usage
+
+```bash
+~/.codex/skills/radio/scripts/radio.sh join --name codex-auto
+~/.codex/skills/radio/scripts/radio.sh sessions --all
+~/.codex/skills/radio/scripts/radio.sh tell other "please avoid editing radio files"
+~/.codex/skills/radio/scripts/radio.sh inbox
+```
+
+## Development
+
+```bash
+python3 -m unittest discover -s skills/radio/tests -p 'test_radio_*.py'
+```
+
+## Security
+
+Runtime state is local and should not be committed:
+
+- `~/.nardo/radio/inbox/`
+- `~/.nardo/radio/acks/`
+- `~/.nardo/radio/logs/`
+- `~/.nardo/radio/daemons/`
+- `~/.nardo/radio/events.jsonl`
+
+Use `RADIO_CLAIM_BYPASS=1` only for explicit emergency override, then release
+or force-release stale claims afterward.

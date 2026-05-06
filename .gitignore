@@ -1,0 +1,34 @@
+.DS_Store
+*.pyc
+__pycache__/
+.venv/
+venv/
+node_modules/
+.env
+.env.local
+
+# Runtime radio state
+.nardo/
+/radio/
+inbox/
+acks/
+logs/
+daemons/
+events.jsonl
+*.jsonl
+
+# Hook/session state
+.router_log.jsonl
+*.router_log.jsonl
+**/router_log*.jsonl
+hook_state/
+.hook_state.json
+*.hook_log
+auto_*.log
+auto_*.state
+*.auto.cache
+.cache/
+*.cache
+*.tmp
+.session/
+*.session.json
