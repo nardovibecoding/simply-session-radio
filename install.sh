@@ -4,6 +4,23 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 
+if [[ ! -d "$REPO_DIR/skills/radio" || ! -f "$REPO_DIR/hooks/radio_auto_join.py" ]]; then
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "curl is required for remote install." >&2
+    exit 1
+  fi
+
+  tmp_dir="$(mktemp -d)"
+  cleanup() {
+    rm -rf "$tmp_dir"
+  }
+  trap cleanup EXIT
+
+  curl -fsSL "https://github.com/nardovibecoding/simply-radio/archive/refs/heads/main.tar.gz" \
+    | tar -xz -C "$tmp_dir"
+  exec "$tmp_dir/simply-radio-main/install.sh"
+fi
+
 mkdir -p "$CODEX_HOME/skills/radio" "$CODEX_HOME/hooks/p0"
 cp -R "$REPO_DIR/skills/radio/." "$CODEX_HOME/skills/radio/"
 cp "$REPO_DIR/hooks/radio_auto_join.py" "$CODEX_HOME/hooks/radio_auto_join.py"
