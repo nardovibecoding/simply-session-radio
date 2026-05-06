@@ -61,7 +61,7 @@ Usage:
                                   Reply: agree, disagree, blocked, counter
   radio decisions                Show consensus records
   radio behaviors --agreed       Show agreed behavior rules
-  radio daemon start [--name X]  Auto-check inbox for this session
+  radio daemon start [--name X]  Start shared auto-check worker
   radio daemon status            Show auto-check daemon status
   radio daemon stop              Stop auto-check daemon
   radio join [--name X]          Join auto radio from this session

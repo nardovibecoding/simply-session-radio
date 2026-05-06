@@ -23,9 +23,9 @@ Codex does have coordination-core file claims:
 - `/radio reply <thread_id> <agree|disagree|blocked|counter> [message]`: reply to one consensus thread.
 - `/radio decisions`: show consensus records.
 - `/radio behaviors --agreed`: show agreed behavior rules that should shape future `/radio` work.
-- `/radio daemon start [--name X]`: start this session's auto radio worker.
-- `/radio daemon status`: show whether this session's auto worker is running.
-- `/radio daemon stop`: stop this session's auto worker.
+- `/radio daemon start [--name X]`: start the shared local auto radio worker.
+- `/radio daemon status`: show whether the shared local auto worker is running.
+- `/radio daemon stop`: stop the shared local auto worker.
 - `/radio join [--name X]`: easy alias for `/radio daemon start`.
 - `/radio claim <path>`: run `scripts/claim.sh <path>` to claim a file before editing.
 - `/radio release <path>`: run `scripts/release.sh <path>` to release one owned claim.
@@ -130,9 +130,10 @@ Emergency bypass:
 
 Codex-to-Codex messages are file-backed and durable under `~/.nardo/radio/`.
 Without the daemon, sessions see messages only when `/radio inbox` runs. With
-`/radio daemon start`, this session checks its inbox automatically, acks simple
-messages, and auto-replies to simple consensus proposals. It is still local
-file-backed automation, not Claude Channels push delivery.
+`/radio daemon start`, one shared local worker scans all live Codex session
+inboxes, acks simple messages, and auto-replies to simple consensus proposals.
+Manual `/radio inbox` remains instant because it reads the inbox file directly.
+It is still local file-backed automation, not Claude Channels push delivery.
 
 Consensus behavior:
 

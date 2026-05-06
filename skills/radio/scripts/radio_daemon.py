@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Per-session auto worker for Codex /radio.
+"""Shared auto worker for Codex /radio.
 
 The daemon is deliberately conservative. It keeps one Codex session registered,
-polls its file-backed inbox, acknowledges handled messages, and auto-replies to
+polls file-backed inboxes, acknowledges handled messages, and auto-replies to
 simple consensus proposals so cross-session coordination can progress without
-manual inbox checks.
+manual inbox checks. One shared local worker is enough because the inbox store is
+file-backed under ~/.nardo/radio/.
 """
 
 from __future__ import annotations
@@ -18,11 +19,16 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import radio_claims
 import radio_inbox
+
+
+SHARED_DAEMON_ID = "codex-user"
+DEFAULT_INTERVAL = 20.0
 
 
 def daemon_dir() -> Path:
@@ -38,11 +44,58 @@ def _safe_sid(sid: str) -> str:
 
 
 def pid_file(sid: str | None = None) -> Path:
-    return daemon_dir() / f"{_safe_sid(sid or radio_claims.owner_session_id())}.pid"
+    return daemon_dir() / f"{_safe_sid(sid or SHARED_DAEMON_ID)}.pid"
 
 
 def state_file(sid: str | None = None) -> Path:
-    return daemon_dir() / f"{_safe_sid(sid or radio_claims.owner_session_id())}.state.json"
+    return daemon_dir() / f"{_safe_sid(sid or SHARED_DAEMON_ID)}.state.json"
+
+
+def lock_dir() -> Path:
+    return daemon_dir() / f"{SHARED_DAEMON_ID}.lock"
+
+
+@contextmanager
+def daemon_lock(timeout_s: float = 3.0):
+    daemon_dir().mkdir(parents=True, exist_ok=True)
+    lock = lock_dir()
+    deadline = time.time() + timeout_s
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 30:
+                    lock.rmdir()
+                    continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            if time.time() >= deadline:
+                raise TimeoutError("daemon_lock_timeout")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+
+
+@contextmanager
+def session_context(sid: str):
+    old = os.environ.get("RADIO_FORCE_SID")
+    os.environ["RADIO_FORCE_SID"] = sid
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("RADIO_FORCE_SID", None)
+        else:
+            os.environ["RADIO_FORCE_SID"] = old
 
 
 def emit(data: dict[str, Any], code: int = 0) -> int:
@@ -56,7 +109,7 @@ def _write_state(**fields: Any) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     row = {
         "schema_version": 1,
-        "session_id": radio_claims.owner_session_id(),
+        "session_id": SHARED_DAEMON_ID,
         "alias": os.environ.get("RADIO_NAME") or os.environ.get("BUS_NAME") or "codex",
         "daemon_pid": os.getpid(),
         "owner_pid": owner_pid if owner_pid > 1 else None,
@@ -88,16 +141,17 @@ def _register_session(alias: str | None = None) -> None:
 
 
 def _ack_message(message_id: str) -> None:
+    sid = radio_claims.owner_session_id()
     row = {
         "message_id": message_id,
-        "session_id": radio_claims.owner_session_id(),
+        "session_id": sid,
         "acked_epoch": time.time(),
         "ts": radio_claims.now_iso(),
         "by": "radio_daemon",
     }
     with radio_inbox.inbox_lock():
-        radio_inbox._append_jsonl(radio_inbox._ack_path(radio_claims.owner_session_id()), row)
-    radio_claims.append_event("daemon_message_ack", message_id=message_id)
+        radio_inbox._append_jsonl(radio_inbox._ack_path(sid), row)
+    radio_claims.append_event("daemon_message_ack", message_id=message_id, target_session_id=sid)
 
 
 def _handled_ids() -> set[str]:
@@ -109,6 +163,11 @@ def _unread_messages(limit: int = 100) -> list[dict[str, Any]]:
     messages = radio_inbox._load_jsonl(radio_inbox._inbox_path(sid))
     acked = _handled_ids()
     return [row for row in messages[-limit:] if str(row.get("id")) not in acked]
+
+
+def _known_live_sessions() -> list[str]:
+    rows = radio_inbox._sessions_latest(include_dead=False)
+    return [str(row.get("session_id")) for row in rows if row.get("session_id")]
 
 
 def _reply_consensus(message: dict[str, Any], status: str, body: str) -> None:
@@ -171,19 +230,39 @@ def process_once(auto_ack: bool = True, auto_consensus: bool = True) -> dict[str
     return {"ok": True, "unread": len(messages), "handled": handled, "replies": replies}
 
 
+def process_all_sessions(auto_ack: bool = True, auto_consensus: bool = True) -> dict[str, Any]:
+    sessions = _known_live_sessions()
+    handled: list[str] = []
+    replies: list[dict[str, str]] = []
+    totals: dict[str, Any] = {"ok": True, "sessions": len(sessions), "unread": 0, "handled": handled, "replies": replies}
+    for sid in sessions:
+        with session_context(sid):
+            result = process_once(auto_ack=auto_ack, auto_consensus=auto_consensus)
+        totals["unread"] += int(result.get("unread") or 0)
+        handled.extend(result.get("handled") or [])
+        replies.extend(result.get("replies") or [])
+    _write_state(
+        status="ok",
+        sessions=totals["sessions"],
+        unread=totals["unread"],
+        handled=len(handled),
+        replies=len(replies),
+    )
+    return totals
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    _register_session(args.name)
     target_pid = radio_claims.codex_ancestor_pid()
     daemon_dir().mkdir(parents=True, exist_ok=True)
     pid_file().write_text(str(os.getpid()))
-    radio_claims.append_event("daemon_start", daemon_pid=os.getpid())
+    radio_claims.append_event("daemon_start", daemon_pid=os.getpid(), scope="user")
     try:
         while True:
             if args.stop_with_owner and target_pid > 1 and not radio_claims.pid_alive(target_pid):
                 radio_claims.append_event("daemon_owner_dead", owner_pid=target_pid)
                 _write_state(status="owner_dead")
                 break
-            process_once(auto_ack=args.auto_ack, auto_consensus=args.auto_consensus)
+            process_all_sessions(auto_ack=args.auto_ack, auto_consensus=args.auto_consensus)
             time.sleep(args.interval)
     finally:
         try:
@@ -196,50 +275,73 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_once(args: argparse.Namespace) -> int:
-    _register_session(args.name)
-    return emit(process_once(auto_ack=args.auto_ack, auto_consensus=args.auto_consensus))
+    return emit(process_all_sessions(auto_ack=args.auto_ack, auto_consensus=args.auto_consensus))
 
 
 def cmd_start(args: argparse.Namespace) -> int:
     sid = radio_claims.owner_session_id()
-    existing = pid_file(sid)
-    if existing.exists():
-        try:
-            old_pid = int(existing.read_text().strip())
-        except ValueError:
-            old_pid = 0
-        if old_pid and radio_claims.pid_alive(old_pid):
-            return emit({"ok": True, "already_running": True, "pid": old_pid, "session_id": sid})
+    _register_session(args.name)
+    existing = pid_file()
+    try:
+        lock = daemon_lock()
+        lock.__enter__()
+    except TimeoutError as exc:
+        return emit({"ok": False, "reason": str(exc)}, 1)
+    try:
+        if existing.exists():
+            try:
+                old_pid = int(existing.read_text().strip())
+            except ValueError:
+                old_pid = 0
+            if old_pid and radio_claims.pid_alive(old_pid):
+                return emit({
+                    "ok": True,
+                    "already_running": True,
+                    "pid": old_pid,
+                    "session_id": sid,
+                    "scope": "user",
+                })
+            existing.unlink(missing_ok=True)
 
-    daemon_dir().mkdir(parents=True, exist_ok=True)
-    log_dir().mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
-    env["RADIO_FORCE_SID"] = sid
-    owner_pid = radio_claims.codex_ancestor_pid()
-    if owner_pid > 1:
-        env["RADIO_FORCE_PID"] = str(owner_pid)
-    if args.name:
-        env["RADIO_NAME"] = args.name
-    log_path = log_dir() / f"radio-daemon-{_safe_sid(sid)}.log"
-    with log_path.open("a") as log:
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "run",
-                "--interval",
-                str(args.interval),
-                *(["--name", args.name] if args.name else []),
-            ],
-            stdout=log,
-            stderr=log,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-            env=env,
-        )
-    existing.write_text(str(proc.pid))
-    radio_claims.append_event("daemon_spawn", daemon_pid=proc.pid)
-    return emit({"ok": True, "started": True, "pid": proc.pid, "session_id": sid, "log": str(log_path)})
+        daemon_dir().mkdir(parents=True, exist_ok=True)
+        log_dir().mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env.pop("RADIO_FORCE_SID", None)
+        owner_pid = radio_claims.codex_ancestor_pid()
+        if owner_pid > 1:
+            env["RADIO_FORCE_PID"] = str(owner_pid)
+        if args.name:
+            env["RADIO_NAME"] = args.name
+        log_path = log_dir() / f"radio-daemon-{SHARED_DAEMON_ID}.log"
+        with log_path.open("a") as log:
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "run",
+                    "--interval",
+                    str(args.interval),
+                    "--no-stop-with-owner",
+                    *(["--name", args.name] if args.name else []),
+                ],
+                stdout=log,
+                stderr=log,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=env,
+            )
+        existing.write_text(str(proc.pid))
+        radio_claims.append_event("daemon_spawn", daemon_pid=proc.pid, scope="user")
+        return emit({
+            "ok": True,
+            "started": True,
+            "pid": proc.pid,
+            "session_id": sid,
+            "scope": "user",
+            "log": str(log_path),
+        })
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
@@ -276,7 +378,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             state = json.loads(state_file().read_text())
         except Exception:
             state = {}
-    return emit({"ok": True, "running": bool(pid and radio_claims.pid_alive(pid)), "pid": pid, "state": state})
+    return emit({"ok": True, "running": bool(pid and radio_claims.pid_alive(pid)), "pid": pid, "scope": "user", "state": state})
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -290,12 +392,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     start = sub.add_parser("start")
     start.add_argument("--name", default=None)
-    start.add_argument("--interval", type=float, default=5.0)
+    start.add_argument("--interval", type=float, default=DEFAULT_INTERVAL)
     start.set_defaults(func=cmd_start)
 
     run = sub.add_parser("run")
     common(run)
-    run.add_argument("--interval", type=float, default=5.0)
+    run.add_argument("--interval", type=float, default=DEFAULT_INTERVAL)
     run.add_argument("--stop-with-owner", action=argparse.BooleanOptionalAction, default=True)
     run.set_defaults(func=cmd_run)
 

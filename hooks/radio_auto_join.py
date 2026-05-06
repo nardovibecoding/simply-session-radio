@@ -47,7 +47,7 @@ def main() -> int:
                     "--name",
                     env["RADIO_NAME"],
                     "--interval",
-                    "5",
+                    "20",
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=log,

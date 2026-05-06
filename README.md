@@ -29,7 +29,8 @@ After install:
 ## What It Does
 
 - Stores messages and claims under `~/.nardo/radio/`.
-- Runs a per-session daemon that can auto-ack plain messages.
+- Runs one shared local daemon that can auto-ack plain messages across live
+  sessions.
 - Auto-replies to simple consensus proposals about radio behavior and file
   ownership.
 - Blocks structured edits when another live session owns the file claim.
@@ -50,6 +51,10 @@ After install:
 ~/.codex/skills/radio/scripts/radio.sh tell other "please avoid editing radio files"
 ~/.codex/skills/radio/scripts/radio.sh inbox
 ```
+
+`/radio inbox` reads directly from the local file store, so manual inbox checks
+stay immediate. The background worker only handles shared polling, simple
+auto-ack, and simple consensus replies.
 
 ## Development
 
