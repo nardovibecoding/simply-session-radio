@@ -1,10 +1,10 @@
-# Simply Radio
+# Simply Session Radio
 
-File-backed cross-session coordination for Codex.
+File-backed cross-session coordination for Codex sessions.
 
-Simply Radio gives multiple local Codex sessions a shared radio inbox, simple
-consensus records, and file-ownership claims so parallel sessions can coordinate
-without editing over each other.
+Simply Session Radio gives multiple local Codex sessions a shared radio inbox,
+simple consensus records, and file-ownership claims so parallel sessions can
+coordinate without editing over each other.
 
 **Compatibility**: built for Codex today. The runtime store is neutral enough
 for future Claude or MCP adapters, but this package currently installs Codex
@@ -15,7 +15,7 @@ skills and Codex hooks only.
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nardovibecoding/simply-radio/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nardovibecoding/simply-session-radio/main/install.sh | bash
 ```
 
 After install:

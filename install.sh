@@ -16,9 +16,9 @@ if [[ ! -d "$REPO_DIR/skills/radio" || ! -f "$REPO_DIR/hooks/radio_auto_join.py"
   }
   trap cleanup EXIT
 
-  curl -fsSL "https://github.com/nardovibecoding/simply-radio/archive/refs/heads/main.tar.gz" \
+  curl -fsSL "https://github.com/nardovibecoding/simply-session-radio/archive/refs/heads/main.tar.gz" \
     | tar -xz -C "$tmp_dir"
-  exec "$tmp_dir/simply-radio-main/install.sh"
+  exec "$tmp_dir/simply-session-radio-main/install.sh"
 fi
 
 mkdir -p "$CODEX_HOME/skills/radio" "$CODEX_HOME/hooks/p0"
@@ -60,4 +60,4 @@ path.write_text(json.dumps(data, indent=2) + "\n")
 PY
 
 "$CODEX_HOME/skills/radio/scripts/radio.sh" join --name codex-auto >/dev/null || true
-echo "Simply Radio installed."
+echo "Simply Session Radio installed."
