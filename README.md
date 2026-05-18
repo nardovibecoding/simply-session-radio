@@ -40,6 +40,8 @@ After install:
 
 - It is not a remote network relay.
 - It does not push messages into another chat UI.
+- It does not send telemetry, analytics, or session contents to a hosted
+  service.
 - It does not replace human review for risky deploy, deletion, bypass, secret,
   or credential decisions.
 
@@ -74,3 +76,9 @@ Runtime state is local and should not be committed:
 
 Use `RADIO_CLAIM_BYPASS=1` only for explicit emergency override, then release
 or force-release stale claims afterward.
+
+## Dependency Policy
+
+The radio runtime uses the Python standard library and shell scripts only. If a
+future release adds external dependencies, pin them in the installer or document
+the supported version range before publishing.
